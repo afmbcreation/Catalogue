@@ -25,8 +25,9 @@ function loadDb() {
   var d = null, raw = Native.load();
   if (raw) { try { d = JSON.parse(raw); } catch (e) { alert('Les données sont illisibles : restaure une sauvegarde dans Réglages.'); } }
   d = d || {};
-  d.items = d.items || []; d.sales = d.sales || []; d.cats = d.cats || DEFAULT_CATS.slice(); d.next = d.next || 1; d.clients = d.clients || []; d.codes = d.codes || []; d.orders = d.orders || []; d.waiting = d.waiting || [];
-  d.settings = Object.assign({prefix: 'AF', kg: 12, hour: 1, holder: '', iban: '', bic: '', phone: '', token: ''}, d.settings || {});
+  d.items = d.items || []; d.sales = d.sales || []; d.cats = d.cats || DEFAULT_CATS.slice(); d.next = d.next || 1; d.clients = d.clients || []; d.codes = d.codes || []; d.orders = d.orders || []; d.waiting = d.waiting || []; d.dismissed = d.dismissed || [];
+  d.settings = Object.assign({prefix: 'AF', kg: 12, hour: 1, holder: '', iban: '', bic: '', phone: '', token: '', relay: '', relayOk: '', key: ''}, d.settings || {});
+  if (ADMIN && !d.settings.key) d.settings.key = Array.prototype.map.call(crypto.getRandomValues(new Uint8Array(16)), function (n) { return ('0' + n.toString(16)).slice(-2); }).join('');
   return d;
 }
 function persist() { syncRewards(); autoPublish(); if (!Native.save(JSON.stringify(db))) toast('⚠️ Enregistrement impossible (téléphone plein ?)'); }
@@ -36,7 +37,7 @@ function autoPublish() { if (!ADMIN) return; clearTimeout(autoTimer); autoTimer 
 /* ce qui est visible en ligne : sert à savoir s'il y a du nouveau */
 function signature() {
   var s = db.settings;
-  return JSON.stringify([db.cats, db.items.filter(function (i) { return i.show; }).map(function (i) { return [i.ref, i.name, i.cat, i.price, i.qty, i.photo || '']; }), [s.holder, s.iban, s.bic, s.phone], db.codes, rewards(), window.WEB ? WEB.v : '']);
+  return JSON.stringify([db.cats, db.items.filter(function (i) { return i.show; }).map(function (i) { return [i.ref, i.name, i.cat, i.price, i.qty, i.photo || '']; }), [s.holder, s.iban, s.bic, s.phone, relayUrl()], db.codes, rewards(), window.WEB ? WEB.v : '']);
 }
 
 function newRef() { return db.settings.prefix + '-' + String(db.next).padStart(4, '0'); }
@@ -299,7 +300,7 @@ async function publish(auto) {
     }
     var out = {updated: new Date().toISOString(), categories: db.cats,
       items: shown.map(function (i) { return {ref: i.ref, name: i.name, cat: i.cat, price: i.price, qty: i.qty, photo: i.photo || ''}; }),
-      pay: Native.encrypt(JSON.stringify({holder: s.holder, iban: s.iban, bic: s.bic, phone: s.phone, codes: db.codes.filter(function (c) { return c.on; }), rewards: rewards()}))};
+      pay: Native.encrypt(JSON.stringify({holder: s.holder, iban: s.iban, bic: s.bic, phone: s.phone, relay: relayUrl(), codes: db.codes.filter(function (c) { return c.on; }), rewards: rewards()}))};
     var old = await gh('GET', 'catalogue.json');
     var body = {message: 'catalogue', content: b64(JSON.stringify(out))}; if (old) body.sha = old.sha;
     await gh('PUT', 'catalogue.json', body);
@@ -329,6 +330,7 @@ function settingsHtml() {
     '<div class="card"><h3>Prix impression 3D</h3><div class="row"><div>' + field('s_kg', 'Filament (€/kg)', s.kg, 'inputmode="decimal"') + '</div><div>' + field('s_hour', 'Une heure (€)', s.hour, 'inputmode="decimal"') + '</div></div></div>' +
     '<div class="card"><h3>Références</h3>' + field('s_prefix', 'Début des références', s.prefix) + '<div class="mut">Prochaine : ' + esc(newRef()) + '</div></div>' +
     '<div class="card"><h3>Catalogue en ligne</h3>' + field('s_token', 'Code GitHub', s.token, 'type="password" autocomplete="off"') + '</div>' +
+    '<div class="card"><h3>Commandes automatiques</h3>' + field('s_relay', 'Lien Google', s.relay, 'autocomplete="off"') + '<div class="mut">' + (relayUrl() ? 'Branché ✅' : 'Pas encore branché') + '</div></div>' +
     '<button class="big" onclick="saveSettings()">Enregistrer</button>' + codesHtml() +
     '<div class="card"><h3>Catégories</h3>' + db.cats.map(function (c, n) { return '<div class="row" style="margin-top:6px;align-items:center"><span>' + esc(c) + '</span><button class="sec" style="flex:none" onclick="renameCat(' + n + ')">Renommer</button><button class="danger" style="flex:none" onclick="removeCat(' + n + ')">✕</button></div>'; }).join('') +
     '<div class="row" style="margin-top:10px"><input id="newcat" placeholder="Nouvelle catégorie"><button style="flex:none" onclick="addCat()">Ajouter</button></div></div>' +
@@ -336,11 +338,11 @@ function settingsHtml() {
 }
 function keepSettings() {
   var s = db.settings;
-  ['holder', 'iban', 'bic', 'phone', 'token', 'prefix'].forEach(function (k) { s[k] = $('s_' + k).value.trim(); });
+  ['holder', 'iban', 'bic', 'phone', 'token', 'prefix', 'relay'].forEach(function (k) { s[k] = $('s_' + k).value.trim(); });
   s.prefix = s.prefix.toUpperCase() || 'AF'; s.kg = num($('s_kg').value); s.hour = num($('s_hour').value);
   save();
 }
-function saveSettings() { keepSettings(); render(); toast('Réglages enregistrés'); }
+function saveSettings() { keepSettings(); render(); toast('Réglages enregistrés'); fetchOrders(true); }
 function addCat() { var v = $('newcat').value.trim(); if (!v || db.cats.indexOf(v) >= 0) return; keepSettings(); db.cats.push(v); save(); render(); }
 function renameCat(n) {
   var old = db.cats[n], v = (prompt('Nouveau nom', old) || '').trim(); if (!v || v === old || db.cats.indexOf(v) >= 0) return;
@@ -362,4 +364,5 @@ db = loadDb();
 if (!ADMIN) { try { remote = JSON.parse(localStorage.getItem('catalogue')); } catch (e) { remote = null; } cart = store('cart') || []; }
 else birthdays();
 render();
+if (ADMIN) startOrders();
 if (!ADMIN) refresh(); else { resumeDraft(); autoPublish(); }
