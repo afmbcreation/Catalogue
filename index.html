@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="AFMB">
+<meta name="theme-color" content="#6b3fa0">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="manifest.json">
+<title>AFMB Creation</title>
+<style>
+:root{--bg:#f5f3f7;--card:#fff;--ink:#22202a;--mut:#77727f;--acc:#6b3fa0;--line:#e4e0e9}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 sans-serif;padding-bottom:84px}
+header{position:sticky;top:0;background:var(--acc);color:#fff;padding:14px 16px;font-weight:700;font-size:19px;z-index:2;display:flex;justify-content:space-between;align-items:center}
+main{padding:12px}
+nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--line);display:flex;z-index:3}
+nav button{flex:1;background:none;border:0;padding:9px 0 11px;font-size:11px;color:var(--mut);margin:0}
+nav button span{display:block;font-size:21px}
+nav button.on{color:var(--acc);font-weight:700}
+input,select,textarea{width:100%;font:inherit;padding:11px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
+label{display:block;font-size:13px;color:var(--mut);margin:10px 0 3px}
+button{font:inherit;border:0;border-radius:10px;padding:11px 14px;background:var(--acc);color:#fff;font-weight:700}
+button.sec{background:#ece6f4;color:var(--acc)}
+button.danger{background:#fbe7e7;color:#a32020}
+button.big{width:100%;margin-top:12px}
+.row{display:flex;gap:8px}.row>*{flex:1;min-width:0}
+.card{background:var(--card);border-radius:14px;padding:10px;margin-top:10px}
+.item{display:flex;gap:10px}
+.ph{width:76px;height:76px;border-radius:10px;background:#ece9f0;object-fit:cover;flex:none;display:flex;align-items:center;justify-content:center;font-size:28px}
+.info{flex:1;min-width:0}.info b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mut{color:var(--mut);font-size:13px}
+.price{font-weight:700;color:var(--acc)}
+.acts{display:flex;gap:6px;margin-top:8px}.acts button{flex:1;padding:8px 4px;font-size:14px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.grid .card{margin:0;display:flex;flex-direction:column}
+.grid .ph{width:100%;height:auto;aspect-ratio:1}
+.grid button{margin-top:8px;font-size:14px;padding:9px 4px}
+.grid button:disabled{background:#ddd;color:#777}
+#sheet{position:fixed;inset:0;background:rgba(20,15,30,.5);z-index:5;display:none;align-items:flex-end}
+#sheet.open{display:flex}
+#box{background:var(--bg);width:100%;max-height:94vh;overflow:auto;border-radius:18px 18px 0 0;padding:16px 16px 28px}
+h3{margin:0 0 4px}
+#preview{width:100%;max-width:240px;height:96px;display:block;margin:10px auto;background:#fff;border:1px solid var(--line)}
+#toast{position:fixed;left:16px;right:16px;bottom:96px;background:#22202a;color:#fff;padding:12px;border-radius:10px;z-index:9;display:none;text-align:center}
+.iban{font:700 17px monospace;word-break:break-all;user-select:all}
+.empty{text-align:center;color:var(--mut);padding:40px 16px}
+</style></head><body>
+<header><span id="title"></span><span id="headbtn"></span></header>
+<main id="main"></main>
+<nav id="nav"></nav>
+<div id="sheet"><div id="box"></div></div>
+<div id="toast"></div>
+<script src="web.js"></script>
+<script src="shop.js"></script>
+<script src="app.js"></script>
+</body></html>
