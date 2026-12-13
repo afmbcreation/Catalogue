@@ -1,0 +1,1 @@
+{"name": "AFMB Creation", "short_name": "AFMB", "display": "standalone", "start_url": "./", "background_color": "#f5f3f7", "theme_color": "#6b3fa0", "icons": [{"src": "icon.png", "sizes": "192x192", "type": "image/png"}]}
