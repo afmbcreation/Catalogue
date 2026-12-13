@@ -21,9 +21,9 @@
     copy: function (t) { if (navigator.clipboard) navigator.clipboard.writeText(t); },
     open: function (u) { var a = document.createElement('a'); a.href = u; a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove(); },
     sms: function (n, t) { var ios = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent); location.href = 'sms:' + n.replace(/\s/g, '') + (ios ? '&' : '?') + 'body=' + encodeURIComponent(t); },
-    http: function (id, method, url) {
+    http: function (id, method, url, token, sent) {
       var status;
-      fetch(url, {cache: 'no-store'}).then(function (r) { status = r.status; return r.text(); }).then(function (body) {
+      fetch(url, {method: method, body: sent || undefined, cache: 'no-store'}).then(function (r) { status = r.status; return r.text(); }).then(function (body) {
         var done = function () { nativeReply(id, true, JSON.stringify({status: status, body: body})); };
         var pay; try { pay = JSON.parse(body).pay; } catch (e) { pay = null; }
         if (status === 200 && pay) unlock(pay).then(done, done); else done();
