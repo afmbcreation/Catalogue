@@ -110,22 +110,38 @@ function checkout() {
   var lines = cartLines(); if (!lines.length) { showCart(); return; }
   useFid = findFid(useFid);
   var code = findCode(useCode), t = totals(lines, code, !!useFid, SHIP);
-  var num = 'C-' + String(Date.now()).slice(-7);
+  var last = store('last') || {};
+  var body = JSON.stringify([lines.map(function (l) { return [l.ref, l.qty]; }), code ? code.c : '', useFid, me]);
+  var num = last.body === body ? last.num : 'C-' + String(Date.now()).slice(-7);
+  store('last', {body: body, num: num});
   var text = ['COMMANDE ' + num].concat(lines.map(function (l) { return l.ref + ' x' + l.qty + ' ' + l.name; }), [
     'Code: ' + (code ? code.c : ''), 'Code fidélité: ' + useFid, 'Total: ' + euro(t.total) + ' (port inclus)',
     'Prénom: ' + me.first, 'Nom: ' + me.last, 'Adresse: ' + me.address, 'CP: ' + me.zip, 'Ville: ' + me.city, 'Naissance: ' + me.birth,
     'Email: ' + me.email, 'Tél: ' + me.phone, 'Relais: ' + me.relay, 'Carte: ' + (me.card ? 'oui' : 'non')]).join('\n');
   var p = payInfo();
   sheet('<h3>Commande ' + num + '</h3>' + totalsHtml(t) +
-    '<div class="card"><b>1. Envoie ta commande</b>' + (p.phone ? '<button class="big" id="os">✉️ Envoyer par SMS</button>' : '<button class="big" id="oc">Copier ma commande</button>') + '</div>' +
+    '<div class="card"><b>1. Envoie ta commande</b>' + (p.relay ? '<button class="big" id="send">✅ Envoyer ma commande</button><div id="smsbox" hidden>' : '<div>') + (p.phone ? '<button class="big" id="os">✉️ Envoyer par SMS</button>' : '<button class="big" id="oc">Copier ma commande</button>') + '</div></div>' +
     '<div class="card"><b>2. Fais le virement</b>' + (p.iban ? '<div class="mut">' + esc(p.holder) + '</div><div class="iban">' + esc(p.iban) + '</div>' + (p.bic ? '<div class="mut">BIC</div><div class="iban">' + esc(p.bic) + '</div>' : '') +
       '<div class="acts"><button class="sec" id="ci">Copier l\'IBAN</button></div><p>Motif : <b>' + num + '</b></p>' : '<p>Le RIB n\'est pas encore renseigné.</p>') + '</div>' +
     '<button class="sec big" onclick="done()">J\'ai terminé (vider le panier)</button><button class="sec big" onclick="showForm()">Retour</button>');
+  if ($('send')) $('send').onclick = function () { sendOrder(p.relay, text); };
   if ($('os')) $('os').onclick = function () { Native.sms(p.phone, text); };
   if ($('oc')) $('oc').onclick = function () { Native.copy(text); toast('Commande copiée'); };
   if ($('ci')) $('ci').onclick = function () { Native.copy(p.iban.replace(/\s/g, '')); toast('IBAN copié'); };
 }
-function done() { cart = []; useCode = ''; useFid = ''; saveCart(); closeSheet(); toast('Merci pour ta commande 💜'); }
+function sendOrder(url, text) {
+  var b = $('send'); b.disabled = true; b.textContent = 'Envoi…';
+  var fail = function () {
+    b.disabled = false; b.textContent = '↻ Réessayer';
+    $('smsbox').hidden = false; toast('Envoi impossible. Réessaie, ou envoie par SMS.');
+  };
+  call(function (id) { Native.http(id, 'POST', url, '', text); }).then(function (r) {
+    r = JSON.parse(r);
+    if (r.status === 302 || (r.status === 200 && r.body.trim() === 'ok')) b.textContent = 'Commande envoyée ✅';
+    else fail();
+  }, fail);
+}
+function done() { store('last', {}); cart = []; useCode = ''; useFid = ''; saveCart(); closeSheet(); toast('Merci pour ta commande 💜'); }
 
 /* ================= VENDEUSE : clients ================= */
 var cq = '', basket = [], bCode = '', bReward = false, bq = '';
@@ -165,20 +181,83 @@ function waitingHtml() {
   if (!db.waiting.length) return '';
   return '<h3>⏳ En attente de paiement (' + db.waiting.length + ')</h3>' + db.waiting.map(function (w, n) {
     return '<div class="card" style="border:2px solid #e0a100"><b>' + esc(w.num) + ' · ' + esc(w.name) + '</b><div class="price">' + euro(w.total) + '</div><div class="mut">reçue le ' + new Date(w.date).toLocaleDateString('fr-FR') + '</div>' +
-      '<div class="acts"><button onclick="openWaiting(' + n + ')">Vérifier / valider</button><button class="danger" onclick="dropWaiting(' + n + ')">Supprimer</button></div></div>';
+      '<div class="acts"><button onclick="openWaiting(' + n + ')">Vérifier / valider</button><button class="danger" onclick="dropWaiting(' + n + ')">Annuler</button></div></div>';
   }).join('') + '<div style="height:12px"></div>';
 }
 function openWaiting(n) { sheet('<textarea id="sms" hidden></textarea>'); $('sms').value = db.waiting[n].text; readOrder(); }
 function dropWaiting(n) {
-  if (!confirm('Supprimer la commande ' + db.waiting[n].num + ' ?')) return;
-  db.waiting.splice(n, 1); persist(); render();
+  var num = db.waiting[n].num;
+  if (!confirm('Annuler la commande ' + num + ' ? Les articles reviennent en stock.')) return;
+  forgetWaiting(num); db.dismissed.push(num); persist(); render();
 }
-function forgetWaiting(num) { db.waiting = db.waiting.filter(function (w) { return w.num !== num; }); }
+/* articles mis de côté tant que la commande n'est pas payée */
+function release(w) { (w.held || []).forEach(function (h) { var i = item(h.id); if (i) i.qty += h.qty; }); w.held = []; }
+function reserve(lines) {
+  return lines.map(function (l) {
+    var i = item(l.id), q = i ? Math.min(l.qty, i.qty) : 0;
+    if (q > 0) i.qty -= q;
+    return {id: l.id, qty: Math.max(0, q)};
+  }).filter(function (h) { return h.qty; });
+}
+function findWaiting(num) { return db.waiting.filter(function (w) { return w.num === num; })[0]; }
+function forgetWaiting(num) {
+  var w = findWaiting(num); if (w) release(w);
+  db.waiting = db.waiting.filter(function (x) { return x.num !== num; });
+}
+function waitingEntry(o, text, total, lines) {
+  var f = o.f;
+  return {num: o.num, text: text, name: ((f.prenom || '') + ' ' + (f.nom || '')).trim(), total: total, date: new Date().toISOString(), held: reserve(lines)};
+}
+
+/* ---------- commandes reçues toutes seules ---------- */
+function relayUrl() { var s = db.settings; return s.relay && s.relayOk === s.relay ? s.relay : ''; }
+var fetching = false;
+function fetchOrders(manual) {
+  var s = db.settings, url = s.relay;
+  if (!ADMIN || fetching || !url) return;
+  if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(url)) { if (manual) toast('Le lien Google doit finir par /exec'); return; }
+  fetching = true;
+  call(function (id) { Native.http(id, 'GET', url + '?key=' + s.key + '&t=' + Date.now(), '', ''); }).then(function (r) {
+    fetching = false; r = JSON.parse(r);
+    var data; try { data = JSON.parse(r.body); } catch (e) { data = null; }
+    if (!data || !data.orders) { if (manual) toast(data && data.error === 'cle' ? 'Ce lien est déjà relié à une autre appli.' : 'Le lien Google ne répond pas comme prévu.'); return; }
+    var first = s.relayOk !== url;
+    if (first) { s.relayOk = url; }
+    var n = takeOrders(data.orders);
+    if (first || n) { persist(); if (tab !== 'set' || manual) render(); }
+    if (n) toast('🛒 ' + n + (n > 1 ? ' nouvelles commandes' : ' nouvelle commande'));
+    else if (manual) toast('Commandes automatiques branchées ✅');
+  }, function () { fetching = false; if (manual) toast('Pas de connexion internet.'); });
+}
+function takeOrders(list) {
+  if ($('sheet').classList.contains('open')) return 0;
+  var n = 0;
+  list.forEach(function (row) {
+    var o = parseOrder(row.text);
+    if (!o || db.orders.indexOf(o.num) >= 0 || db.dismissed.indexOf(o.num) >= 0 || findWaiting(o.num)) return;
+    var lines = [];
+    o.lines.forEach(function (l) {
+      var i = db.items.filter(function (x) { return norm(x.ref) === norm(l.ref); })[0];
+      if (i && l.qty > 0) lines.push({id: i.id, qty: l.qty, price: i.price});
+    });
+    var c = sameClient(o.f), reward = !!(c && c.reward && c.reward === String(o.f['code fidelite'] || '').toUpperCase());
+    var w = waitingEntry(o, row.text, totals(lines, findCode(o.f.code || ''), reward, SHIP).total, lines);
+    if (row.date) w.date = row.date;
+    db.waiting.push(w); n++;
+  });
+  return n;
+}
+function startOrders() {
+  fetchOrders();
+  setInterval(function () { if (!document.hidden) fetchOrders(); }, 60000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) fetchOrders(); });
+  window.addEventListener('online', function () { fetchOrders(); });
+}
 function holdOrder() {
   if (!pending) return;
-  var p = pending, f = p.o.f;
+  var p = pending;
   forgetWaiting(p.o.num);
-  db.waiting.push({num: p.o.num, text: p.text, name: ((f.prenom || '') + ' ' + (f.nom || '')).trim(), total: p.total, date: new Date().toISOString()});
+  db.waiting.push(waitingEntry(p.o, p.text, p.total, p.lines));
   pending = null; persist(); closeSheet(); render(); toast('En attente de paiement ⏳');
 }
 function showClients() { $('clients').innerHTML = clientRows(); }
@@ -292,15 +371,17 @@ function sameClient(f) {
     return (mail && norm(c.email) === mail) || (tel && c.phone.replace(/\D/g, '') === tel) || (same && c.birth === (f.naissance || ''));
   })[0];
 }
+function heldQty(held, id) { return held.reduce(function (t, h) { return t + (h.id === id ? h.qty : 0); }, 0); }
 function readOrder() {
   var text = $('sms').value, o = parseOrder(text);
   if (!o) { toast('Je ne reconnais pas une commande. Copie tout le SMS.'); return; }
   if (db.orders.indexOf(o.num) >= 0) { toast('Cette commande est déjà enregistrée.'); return; }
   var problems = [], lines = [];
+  var w = findWaiting(o.num), mine = w && w.held || [];
   o.lines.forEach(function (l) {
     var i = db.items.filter(function (x) { return norm(x.ref) === norm(l.ref); })[0];
     if (!i) problems.push('Référence inconnue : ' + l.ref);
-    else if (l.qty > i.qty || l.qty < 1) problems.push('Stock insuffisant : ' + i.name + ' (' + i.qty + ' en stock)');
+    else if (l.qty > i.qty + heldQty(mine, i.id) || l.qty < 1) problems.push('Stock insuffisant : ' + i.name + ' (' + (i.qty + heldQty(mine, i.id)) + ' en stock)');
     else lines.push({id: i.id, qty: l.qty, price: i.price, name: i.name});
   });
   var f = o.f, c = sameClient(f), code = findCode(f.code || ''), warn = [];
