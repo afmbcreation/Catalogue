@@ -14,7 +14,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 sans-serif;pad
 header{position:sticky;top:0;background:var(--acc);color:#fff;padding:14px 16px;font-weight:700;font-size:19px;z-index:2;display:flex;justify-content:space-between;align-items:center}
 main{padding:12px}
 nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--line);display:flex;z-index:3}
-nav button{flex:1;background:none;border:0;padding:9px 0 11px;font-size:11px;color:var(--mut);margin:0}
+nav button{flex:1;min-width:0;background:none;border:0;border-radius:0;padding:9px 0 11px;font-size:10px;white-space:nowrap;color:var(--mut);margin:0}
 nav button span{display:block;font-size:21px}
 nav button.on{color:var(--acc);font-weight:700}
 input,select,textarea{width:100%;font:inherit;padding:11px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
@@ -43,6 +43,12 @@ h3{margin:0 0 4px}
 #preview{width:100%;max-width:240px;height:96px;display:block;margin:10px auto;background:#fff;border:1px solid var(--line)}
 #toast{position:fixed;left:16px;right:16px;bottom:96px;background:#22202a;color:#fff;padding:12px;border-radius:10px;z-index:9;display:none;text-align:center}
 .iban{font:700 17px monospace;word-break:break-all;user-select:all}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.tile{margin:0;padding:6px;position:relative;text-align:center}.tile .ph{width:100%;height:auto;aspect-ratio:1}
+.tile.picked{outline:3px solid var(--acc)}
+.badge{position:absolute;top:2px;right:2px;background:var(--acc);color:#fff;border-radius:20px;min-width:26px;line-height:26px;font-weight:700}
+.paybar{position:fixed;left:12px;right:12px;bottom:76px;z-index:2;font-size:18px;padding:14px;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+#paybar:not(:empty){height:70px}
 .empty{text-align:center;color:var(--mut);padding:40px 16px}
 </style></head><body>
 <header><span id="title"></span><span id="headbtn"></span></header>
@@ -52,5 +58,6 @@ h3{margin:0 0 4px}
 <div id="toast"></div>
 <script src="web.js"></script>
 <script src="shop.js"></script>
+<script src="fidele.js"></script>
 <script src="app.js"></script>
 </body></html>
