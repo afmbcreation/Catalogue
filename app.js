@@ -25,19 +25,20 @@ function loadDb() {
   var d = null, raw = Native.load();
   if (raw) { try { d = JSON.parse(raw); } catch (e) { alert('Les données sont illisibles : restaure une sauvegarde dans Réglages.'); } }
   d = d || {};
-  d.items = d.items || []; d.sales = d.sales || []; d.cats = d.cats || DEFAULT_CATS.slice(); d.next = d.next || 1; d.clients = d.clients || []; d.codes = d.codes || []; d.orders = d.orders || []; d.waiting = d.waiting || []; d.dismissed = d.dismissed || [];
+  d.items = d.items || []; d.sales = d.sales || []; d.cats = d.cats || DEFAULT_CATS.slice(); d.next = d.next || 1; d.clients = d.clients || []; d.codes = d.codes || []; d.orders = d.orders || []; d.waiting = d.waiting || []; d.dismissed = d.dismissed || []; d.gifts = d.gifts || [];
+  migrate(d);
   d.settings = Object.assign({prefix: 'AF', kg: 12, hour: 1, holder: '', iban: '', bic: '', phone: '', token: '', relay: '', relayOk: '', key: ''}, d.settings || {});
   if (ADMIN && !d.settings.key) d.settings.key = Array.prototype.map.call(crypto.getRandomValues(new Uint8Array(16)), function (n) { return ('0' + n.toString(16)).slice(-2); }).join('');
   return d;
 }
-function persist() { syncRewards(); autoPublish(); if (!Native.save(JSON.stringify(db))) toast('⚠️ Enregistrement impossible (téléphone plein ?)'); }
+function persist() { autoPublish(); if (!Native.save(JSON.stringify(db))) toast('⚠️ Enregistrement impossible (téléphone plein ?)'); }
 function save() { persist(); }
 var autoTimer;
 function autoPublish() { if (!ADMIN) return; clearTimeout(autoTimer); autoTimer = setTimeout(function () { publish(true); }, 4000); }
 /* ce qui est visible en ligne : sert à savoir s'il y a du nouveau */
 function signature() {
   var s = db.settings;
-  return JSON.stringify([db.cats, db.items.filter(function (i) { return i.show; }).map(function (i) { return [i.ref, i.name, i.cat, i.price, i.qty, i.photo || '']; }), [s.holder, s.iban, s.bic, s.phone, relayUrl()], db.codes, rewards(), window.WEB ? WEB.v : '']);
+  return JSON.stringify([db.cats, db.items.filter(function (i) { return i.show; }).map(function (i) { return [i.ref, i.name, i.cat, i.price, i.qty, i.photo || '']; }), [s.holder, s.iban, s.bic, s.phone, relayUrl()], db.codes, onlineGifts(), window.WEB ? WEB.v : '']);
 }
 
 function newRef() { return db.settings.prefix + '-' + String(db.next).padStart(4, '0'); }
@@ -49,17 +50,20 @@ function img(src) { return src ? '<img class="ph" src="' + esc(src) + '" loading
 function localPhoto(i) { return i.photo ? Native.photoUrl(i.photo) : ''; }
 
 /* ---------- navigation ---------- */
-var TABS = [['stock', '📦', 'Stock'], ['sold', '✅', 'Vendus'], ['print', '🖨️', 'Impression 3D'], ['cat', '🛍️', 'Catalogue'], ['clients', '⭐', 'Clients']];
-function go(t) { tab = t; query = ''; catFilter = ''; render(); window.scrollTo(0, 0); if (t === 'cat' && !ADMIN) refresh(); }
+var TABS = ADMIN ? [['stock', '📦', 'Stock'], ['cash', '💶', 'Caisse'], ['gifts', '🎁', 'Cadeaux'], ['print', '🖨️', '3D'], ['clients', '⭐', 'Clients'], ['cat', '🛍️', 'Catalogue'], ['sold', '✅', 'Vendus']] :
+  [['cat', '🛍️', 'Catalogue'], ['month', '🎁', 'Cadeau du mois']];
+function go(t) { tab = t; query = ''; catFilter = ''; render(); window.scrollTo(0, 0); if (!ADMIN) refresh(); }
 function render() {
-  $('nav').style.display = ADMIN ? 'flex' : 'none';
   $('nav').innerHTML = TABS.map(function (t) { return '<button class="' + (tab === t[0] ? 'on' : '') + '" onclick="go(\'' + t[0] + '\')"><span>' + t[1] + '</span>' + t[2] + '</button>'; }).join('');
-  $('title').textContent = !ADMIN ? 'AFMB Creation' : tab === 'set' ? 'Réglages' : TABS.filter(function (t) { return t[0] === tab; })[0][2];
+  $('title').textContent = !ADMIN ? 'AFMB Creation' : tab === 'set' ? 'Réglages' : tab === 'print' ? 'Impression 3D' : TABS.filter(function (t) { return t[0] === tab; })[0][2];
   headButtons();
   var m = $('main');
   if (tab === 'set') { m.innerHTML = settingsHtml(); return; }
   if (tab === 'clients') { m.innerHTML = clientsHtml(); return; }
   if (tab === 'sold') { m.innerHTML = soldHtml(); return; }
+  if (tab === 'cash') { m.innerHTML = cashHtml(); return; }
+  if (tab === 'gifts') { m.innerHTML = giftsHtml(); return; }
+  if (tab === 'month') { m.innerHTML = monthGiftHtml(); return; }
   var cats = ADMIN ? db.cats : (remote ? remote.categories : []);
   var top = '';
   if (tab === 'stock') top = '<button class="big" style="margin:0 0 10px" onclick="edit(0,false)">＋ Ajouter un article</button>';
@@ -192,7 +196,7 @@ function soldHtml() {
   var count = db.sales.reduce(function (t, s) { return t + s.qty; }, 0);
   return '<div class="card"><b>' + count + ' article(s) vendu(s)</b><div class="price">Total : ' + euro(total) + '</div></div>' +
     (db.sales.length ? db.sales.slice().reverse().map(function (s) {
-      return '<div class="card"><b>' + esc(s.name) + '</b>' + (s.clientId && client(s.clientId) ? '<div>👤 ' + esc(fullName(client(s.clientId))) + '</div>' : '') + '<div class="mut">' + esc(s.ref) + ' · ' + new Date(s.date).toLocaleDateString('fr-FR') + ' · ' + s.qty + ' × ' + euro(s.price) + '</div><div class="acts"><button class="sec" onclick="cancelSale(' + s.id + ')">Annuler cette vente</button></div></div>';
+      return '<div class="card"><b>' + esc(s.name) + '</b>' + (s.clientId && client(s.clientId) ? '<div>👤 ' + esc(fullName(client(s.clientId))) + '</div>' : '') + '<div class="mut">' + esc(s.ref) + ' · ' + new Date(s.date).toLocaleDateString('fr-FR') + ' · ' + s.qty + ' × ' + euro(s.price) + (s.pay ? ' · ' + s.pay : '') + '</div><div class="acts"><button class="sec" onclick="cancelSale(' + s.id + ')">Annuler cette vente</button></div></div>';
     }).join('') : '<div class="empty">Aucune vente pour le moment.</div>');
 }
 function cancelSale(id) {
@@ -200,8 +204,15 @@ function cancelSale(id) {
   var s = db.sales.filter(function (x) { return x.id === id; })[0], i = item(s.itemId);
   if (i) i.qty += s.qty;
   var c = s.clientId && client(s.clientId);
-  if (c && (s.pts || s.used)) history(c, 'Vente annulée : ' + s.name, (s.used || 0) - (s.pts || 0));
-  db.sales.splice(db.sales.indexOf(s), 1); save(); render();
+  db.sales.splice(db.sales.indexOf(s), 1);
+  if (c && (s.pts || s.used)) history(c, 'Vente annulée : ' + s.name, (s.used || 0) - (s.pts || 0), true);
+  /* toute la vente annulée : le cadeau revient aussi */
+  if (c && s.gifts && !db.sales.some(function (x) { return x.ticket === s.ticket; })) s.gifts.forEach(function (x) {
+    var g = gift(x.id); if (g) g.qty++;
+    if (x.birthday) c.bday = 0;
+    history(c, 'Cadeau repris', x.cost, true);
+  });
+  save(); render();
 }
 
 /* ---------- étiquette 14 x 30 mm (240 x 96 points) ---------- */
@@ -278,7 +289,6 @@ function gh(method, path, body) {
   });
 }
 function b64(text) { return btoa(unescape(encodeURIComponent(text))); }
-function rewards() { return db.clients.map(function (c) { return c.reward; }).filter(Boolean); }
 var publishing = false;
 async function publish(auto) {
   if (!db.settings.token) { if (!auto) toast('Ajoute d\'abord ton code GitHub dans Réglages.'); return; }
@@ -291,16 +301,18 @@ async function publish(auto) {
     toast('Publication en cours…');
     var online = {}; (await gh('GET', 'photos') || []).forEach(function (f) { online[f.name] = f.sha; });
     var used = {};
-    for (var k = 0; k < shown.length; k++) {
-      var p = shown[k].photo; if (!p) continue; used[p] = true;
+    var pics = shown.concat(onlineGifts());
+    for (var k = 0; k < pics.length; k++) {
+      var p = pics[k].photo; if (!p) continue; used[p] = true;
       if (online[p]) continue;
       var data = Native.photoBase64(p); if (!data) continue;
-      toast('Envoi de la photo ' + (k + 1) + ' / ' + shown.length);
+      toast('Envoi de la photo ' + (k + 1) + ' / ' + pics.length);
       await gh('PUT', 'photos/' + p, {message: 'photo', content: data});
     }
     var out = {updated: new Date().toISOString(), categories: db.cats,
       items: shown.map(function (i) { return {ref: i.ref, name: i.name, cat: i.cat, price: i.price, qty: i.qty, photo: i.photo || ''}; }),
-      pay: Native.encrypt(JSON.stringify({holder: s.holder, iban: s.iban, bic: s.bic, phone: s.phone, relay: relayUrl(), codes: db.codes.filter(function (c) { return c.on; }), rewards: rewards()}))};
+      gifts: onlineGifts(),
+      pay: Native.encrypt(JSON.stringify({holder: s.holder, iban: s.iban, bic: s.bic, phone: s.phone, relay: relayUrl(), codes: db.codes.filter(function (c) { return c.on; })}))};
     var old = await gh('GET', 'catalogue.json');
     var body = {message: 'catalogue', content: b64(JSON.stringify(out))}; if (old) body.sha = old.sha;
     await gh('PUT', 'catalogue.json', body);
@@ -362,7 +374,7 @@ function restore() {
 
 db = loadDb();
 if (!ADMIN) { try { remote = JSON.parse(localStorage.getItem('catalogue')); } catch (e) { remote = null; } cart = store('cart') || []; }
-else birthdays();
+else expire();
 render();
 if (ADMIN) startOrders();
-if (!ADMIN) refresh(); else { resumeDraft(); autoPublish(); }
+if (!ADMIN) refresh(); else { resumeDraft(); resumeGift(); autoPublish(); }
