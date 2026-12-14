@@ -18,6 +18,7 @@
     lastPhoto: function () { return ''; },
     decrypt: function (d) { return clear[d] || ''; },
     encrypt: function () { return ''; },
+    shareImage: function () { },
     copy: function (t) { if (navigator.clipboard) navigator.clipboard.writeText(t); },
     open: function (u) { var a = document.createElement('a'); a.href = u; a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove(); },
     sms: function (n, t) { var ios = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent); location.href = 'sms:' + n.replace(/\s/g, '') + (ios ? '&' : '?') + 'body=' + encodeURIComponent(t); },
