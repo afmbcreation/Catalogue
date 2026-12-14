@@ -1,6 +1,6 @@
 'use strict';
 /* panier, codes de réduction, commandes et carte de fidélité */
-var SHIP = 5, REWARD = 1000, RATE = 0.15, BIRTHDAY = 100, WELCOME = 50;
+var SHIP = 5;
 
 function cents(n) { return Math.round(n * 100) / 100; }
 function store(k, v) { try { if (v === undefined) return JSON.parse(localStorage.getItem(k)); localStorage.setItem(k, JSON.stringify(v)); } catch (e) { return null; } }
@@ -8,23 +8,21 @@ function codes() { return ADMIN ? db.codes.filter(function (c) { return c.on; })
 function findCode(text) { var t = norm(text).trim(); return t ? codes().filter(function (c) { return norm(c.c) === t; })[0] : null; }
 
 /* lines : [{price, qty}] */
-function totals(lines, code, reward, ship) {
+function totals(lines, code, ship) {
   var sub = cents(lines.reduce(function (t, l) { return t + l.price * l.qty; }, 0));
   var off = code ? cents(code.t === '%' ? sub * Math.min(code.v, 100) / 100 : Math.min(code.v, sub)) : 0;
-  var fid = reward ? cents((sub - off) * RATE) : 0;
-  var goods = cents(sub - off - fid);
-  return {sub: sub, off: off, fid: fid, goods: goods, ship: ship, total: cents(goods + ship)};
+  var goods = cents(sub - off);
+  return {sub: sub, off: off, goods: goods, ship: ship, total: cents(goods + ship)};
 }
 function totalsHtml(t) {
   function row(a, b) { return '<div class="row"><span>' + a + '</span><span style="text-align:right">' + b + '</span></div>'; }
   return '<div class="card">' + row('Articles', euro(t.sub)) + (t.off ? row('Code de réduction', '- ' + euro(t.off)) : '') +
-    (t.fid ? row('Fidélité -15 %', '- ' + euro(t.fid)) : '') + (t.ship ? row('Frais de port', euro(t.ship)) : '') +
+    (t.ship ? row('Frais de port', euro(t.ship)) : '') +
     '<div class="price" style="font-size:20px;margin-top:6px">' + row('Total', euro(t.total)) + '</div></div>';
 }
 
 /* ================= CLIENT ================= */
-var cart = [], useCode = '', useFid = '';
-function findFid(text) { var t = String(text || '').trim().toUpperCase(); return t && (payInfo().rewards || []).indexOf(t) >= 0 ? t : ''; }
+var cart = [], useCode = '';
 function payInfo() {
   if (ADMIN) return db.settings;
   try { return JSON.parse(Native.decrypt(remote.pay)); } catch (e) { return {}; }
@@ -59,15 +57,13 @@ function showCart() {
   sheet('<h3>Mon panier</h3>' + lines.map(function (l) {
     return '<div class="card"><b>' + esc(l.name) + '</b><div class="mut">' + esc(l.ref) + ' · ' + euro(l.price) + '</div><div class="acts"><button class="sec" data-r="' + esc(l.ref) + '" onclick="changeQty(this.dataset.r,-1)">−</button><b style="flex:1;text-align:center">' + l.qty + '</b><button class="sec" data-r="' + esc(l.ref) + '" onclick="changeQty(this.dataset.r,1)">+</button></div></div>';
   }).join('') +
-    (useFid ? '<div class="card">⭐ Code fidélité <b>' + esc(useFid) + '</b> : -15 %</div>' : '') +
-    '<label>Code de réduction ou fidélité</label><div class="row"><input id="code" value="' + esc(useCode) + '" autocapitalize="characters"><button style="flex:none" onclick="applyCode()">OK</button></div>' +
-    totalsHtml(totals(lines, code, !!useFid, SHIP)) +
+    '<label>Code de réduction</label><div class="row"><input id="code" value="' + esc(useCode) + '" autocapitalize="characters"><button style="flex:none" onclick="applyCode()">OK</button></div>' +
+    totalsHtml(totals(lines, code, SHIP)) +
     '<button class="big" onclick="showForm()">Commander</button><button class="sec big" onclick="closeSheet()">Continuer mes achats</button>');
 }
 function applyCode() {
   var v = $('code').value.trim();
-  if (findFid(v)) useFid = findFid(v);
-  else if (!v || findCode(v)) useCode = v;
+  if (!v || findCode(v)) useCode = v;
   else toast('Ce code n\'existe pas.');
   showCart();
 }
@@ -91,7 +87,7 @@ function showForm() {
   sheet('<h3>Mes informations</h3>' + fieldsHtml(me) +
     '<label>Point relais Shop2Shop</label><button class="sec big" style="margin:0 0 6px" onclick="findRelay()">📍 Trouver près de chez moi</button><input id="f_relay" placeholder="Nom et adresse du point relais" value="' + esc(me.relay || '') + '">' +
     '<label><input type="checkbox" id="f_card" style="width:auto"' + (me.card === false ? '' : ' checked') + '> Je veux la carte de fidélité</label>' +
-    '<p class="mut">1 € = 1 point. 1000 points = 15 % de réduction. +50 points à la création, +100 à ton anniversaire.<br>Tes informations servent seulement à ta commande et à ta carte.</p>' +
+    '<p class="mut">1 € = 10 points, et des cadeaux à choisir (voir « Cadeau du mois »).<br>Tes informations servent seulement à ta commande et à ta carte.</p>' +
     '<button class="big" onclick="checkout()">Voir le paiement</button><button class="sec big" onclick="showCart()">Retour au panier</button>');
 }
 function findRelay() {
@@ -108,14 +104,13 @@ function checkout() {
   if (!me.relay) { toast('Indique ton point relais.'); return; }
   store('me', me);
   var lines = cartLines(); if (!lines.length) { showCart(); return; }
-  useFid = findFid(useFid);
-  var code = findCode(useCode), t = totals(lines, code, !!useFid, SHIP);
+  var code = findCode(useCode), t = totals(lines, code, SHIP);
   var last = store('last') || {};
-  var body = JSON.stringify([lines.map(function (l) { return [l.ref, l.qty]; }), code ? code.c : '', useFid, me]);
+  var body = JSON.stringify([lines.map(function (l) { return [l.ref, l.qty]; }), code ? code.c : '', me]);
   var num = last.body === body ? last.num : 'C-' + String(Date.now()).slice(-7);
   store('last', {body: body, num: num});
   var text = ['COMMANDE ' + num].concat(lines.map(function (l) { return l.ref + ' x' + l.qty + ' ' + l.name; }), [
-    'Code: ' + (code ? code.c : ''), 'Code fidélité: ' + useFid, 'Total: ' + euro(t.total) + ' (port inclus)',
+    'Code: ' + (code ? code.c : ''), 'Total: ' + euro(t.total) + ' (port inclus)',
     'Prénom: ' + me.first, 'Nom: ' + me.last, 'Adresse: ' + me.address, 'CP: ' + me.zip, 'Ville: ' + me.city, 'Naissance: ' + me.birth,
     'Email: ' + me.email, 'Tél: ' + me.phone, 'Relais: ' + me.relay, 'Carte: ' + (me.card ? 'oui' : 'non')]).join('\n');
   var p = payInfo();
@@ -141,36 +136,15 @@ function sendOrder(url, text) {
     else fail();
   }, fail);
 }
-function done() { store('last', {}); cart = []; useCode = ''; useFid = ''; saveCart(); closeSheet(); toast('Merci pour ta commande 💜'); }
+function done() { store('last', {}); cart = []; useCode = ''; saveCart(); closeSheet(); toast('Merci pour ta commande 💜'); }
 
 /* ================= VENDEUSE : clients ================= */
-var cq = '', basket = [], bCode = '', bReward = false, bq = '';
+var cq = '';
 function client(id) { return db.clients.filter(function (c) { return c.id === id; })[0]; }
 function fullName(c) { return (c.first + ' ' + c.last).trim(); }
-function history(c, text, pts) { c.history.push({date: new Date().toISOString(), text: text, pts: pts}); c.points = Math.max(0, c.points + pts); }
-function syncRewards() {
-  db.clients.forEach(function (c) {
-    if (!c.card || c.points < REWARD) c.reward = '';
-    else if (!c.reward) {
-      var abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', r = new Uint8Array(6); crypto.getRandomValues(r);
-      c.reward = 'FID-' + Array.prototype.map.call(r, function (n) { return abc[n % abc.length]; }).join('');
-    }
-  });
-}
-function openCard(c) { if (c.card && !c.cardDate) { c.cardDate = new Date().toISOString(); history(c, 'Création de la carte', WELCOME); } }
-/* +100 à chaque anniversaire, même si l'appli n'était pas ouverte ce jour-là */
-function birthdays() {
-  var now = new Date(), n = 0;
-  db.clients.forEach(function (c) {
-    var b = parseBirth(c.birth); if (!c.card || !c.cardDate || !b) return;
-    var start = new Date(c.cardDate); start.setHours(0, 0, 0, 0);
-    [now.getFullYear() - 1, now.getFullYear()].forEach(function (y) {
-      var day = new Date(y, b.m - 1, b.d);
-      if (day <= now && day >= start && c.years.indexOf(y) < 0) { c.years.push(y); history(c, '🎂 Anniversaire ' + y, BIRTHDAY); n++; }
-    });
-  });
-  if (n) persist();
-}
+/* « exact » : une annulation peut passer sous zéro le temps que le cadeau revienne */
+function history(c, text, pts, exact) { c.history.push({date: new Date().toISOString(), text: text, pts: pts}); c.points += pts; if (!exact) c.points = Math.max(0, c.points); }
+function openCard(c) { if (c.card && !c.cardDate) { c.cardDate = new Date().toISOString(); history(c, 'Création de la carte', 0); } }
 function clientsHtml() {
   return '<button class="big" style="margin:0 0 8px" onclick="editClient(0)">＋ Nouveau client</button>' +
     '<button class="sec big" style="margin:0 0 10px" onclick="pasteOrder()">📩 Coller une commande reçue</button>' +
@@ -240,8 +214,7 @@ function takeOrders(list) {
       var i = db.items.filter(function (x) { return norm(x.ref) === norm(l.ref); })[0];
       if (i && l.qty > 0) lines.push({id: i.id, qty: l.qty, price: i.price});
     });
-    var c = sameClient(o.f), reward = !!(c && c.reward && c.reward === String(o.f['code fidelite'] || '').toUpperCase());
-    var w = waitingEntry(o, row.text, totals(lines, findCode(o.f.code || ''), reward, SHIP).total, lines);
+    var w = waitingEntry(o, row.text, totals(lines, findCode(o.f.code || ''), SHIP).total, lines);
     if (row.date) w.date = row.date;
     db.waiting.push(w); n++;
   });
@@ -268,7 +241,7 @@ function clientRows() {
     return '<div class="card" onclick="openClient(' + c.id + ')"><b>' + esc(fullName(c)) + '</b><div class="mut">' + esc(c.phone || c.email) + '</div><div class="price">' + (c.card ? '⭐ ' + c.points + ' points' : 'Sans carte') + '</div></div>';
   }).join('') : '<div class="empty">Aucun client trouvé.</div>';
 }
-function blankClient() { return {id: 0, first: '', last: '', address: '', zip: '', city: '', birth: '', email: '', phone: '', relay: '', card: true, cardDate: '', points: 0, years: [], history: []}; }
+function blankClient() { return {lastBuy: '', id: 0, first: '', last: '', address: '', zip: '', city: '', birth: '', email: '', phone: '', relay: '', card: true, cardDate: '', points: 0, years: [], history: []}; }
 function editClient(id) {
   var c = id ? client(id) : blankClient();
   sheet('<h3>' + (id ? 'Modifier' : 'Nouveau client') + '</h3>' + fieldsHtml(c) + field('f_relay', 'Point relais', c.relay) +
@@ -284,7 +257,7 @@ function saveClient(id) {
   var c = id ? client(id) : blankClient();
   Object.assign(c, o);
   if (!id) { c.id = Date.now(); db.clients.push(c); }
-  openCard(c); persist(); birthdays(); render(); openClient(c.id);
+  openCard(c); persist(); render(); openClient(c.id);
 }
 function removeClient(id) {
   if (!confirm('Supprimer ce client et ses points ?')) return;
@@ -293,60 +266,33 @@ function removeClient(id) {
 function openClient(id) {
   var c = client(id);
   sheet('<h3>' + esc(fullName(c)) + '</h3><div class="mut">' + esc([c.address, c.zip + ' ' + c.city, c.email, c.phone, c.birth].filter(function (x) { return x.trim(); }).join(' · ')) + '</div>' +
-    '<div class="card"><div class="price" style="font-size:22px">' + (c.card ? '⭐ ' + c.points + ' points' : 'Sans carte') + '</div>' + (c.reward ? '<b>15 % de réduction disponible 🎉</b><div class="mut">Son code (une seule fois) :</div><div class="iban">' + esc(c.reward) + '</div>' : '') + '</div>' +
+    '<div class="card"><div class="price" style="font-size:22px">' + (c.card ? '⭐ ' + c.points + ' points' : 'Sans carte') + '</div></div>' + offersHtml(c) +
     '<button class="big" onclick="startBasket(' + id + ')">🛍️ Ajouter des achats</button>' +
+    (c.card ? '<button class="sec big" onclick="showCard(' + id + ')">📇 Sa carte de fidélité</button>' : '') +
     (c.phone && c.card ? '<button class="sec big" onclick="sendPoints(' + id + ')">✉️ Envoyer son solde par SMS</button>' : '') +
     '<button class="sec big" onclick="editClient(' + id + ')">Modifier la fiche</button><button class="sec big" onclick="closeSheet();render()">Fermer</button>' +
-    c.history.slice().reverse().map(function (h) { return '<div class="card"><div class="mut">' + new Date(h.date).toLocaleDateString('fr-FR') + '</div>' + esc(h.text) + ' <b>' + (h.pts > 0 ? '+' : '') + h.pts + ' pts</b></div>'; }).join(''));
+    c.history.slice().reverse().map(function (h) { return '<div class="card"><div class="mut">' + new Date(h.date).toLocaleDateString('fr-FR') + '</div>' + esc(h.text) + (h.pts ? ' <b>' + (h.pts > 0 ? '+' : '') + h.pts + ' pts</b>' : '') + '</div>'; }).join(''));
 }
-function sendPoints(id) { var c = client(id); Native.sms(c.phone, 'Bonjour ' + c.first + ', tu as ' + c.points + ' points sur ta carte AFMB Creation.' + (c.reward ? ' Ton code -15 % (une seule fois) : ' + c.reward : '')); }
+function sendPoints(id) { var c = client(id); Native.sms(c.phone, 'Bonjour ' + c.first + ', tu as ' + c.points + ' points sur ta carte AFMB Creation.' + (c.points >= TIERS[0] ? ' Tu peux choisir un cadeau 🎁' : '')); }
 
-/* enregistre une vente à un client : stock, ventes, points */
-function commit(c, lines, code, reward, label) {
-  var t = totals(lines, code, reward, 0), factor = t.sub ? t.goods / t.sub : 0, cum = 0, paid = 0, pts = 0;
+/* enregistre une vente à un client : stock, ventes, points, cadeaux */
+function commit(c, lines, code, label, extra) {
+  var t = totals(lines, code, 0), factor = t.sub ? t.goods / t.sub : 0, cum = 0, paid = 0, pts = 0, now = Date.now(), rows = [];
+  var names = lines.map(function (l) { return l.qty + ' × ' + item(l.id).name; }).join(', ');
   lines.forEach(function (l, n) {
     var i = item(l.id); cum += l.price * l.qty;
-    var amount = cents(cum * factor - paid), p = c.card ? Math.floor(cents(paid + amount)) - Math.floor(paid) : 0;
+    var amount = cents(cum * factor - paid), p = c.card ? pointsFor(paid + amount) - pointsFor(paid) : 0;
     paid = cents(paid + amount); pts += p; i.qty -= l.qty;
-    db.sales.push({id: Date.now() + n, itemId: i.id, ref: i.ref, name: i.name, qty: l.qty, price: cents(amount / l.qty), total: amount, clientId: c.id, pts: p, used: reward && n === 0 ? REWARD : 0, date: new Date().toISOString()});
+    rows.push({id: now + n, ticket: now, itemId: i.id, ref: i.ref, name: i.name, qty: l.qty, price: cents(amount / l.qty), total: amount, pay: extra && extra.pay || '', clientId: c.id, pts: p, date: new Date().toISOString()});
   });
-  if (reward) history(c, '15 % de réduction utilisée', -REWARD);
-  history(c, label + ' : ' + lines.map(function (l) { return l.qty + ' × ' + item(l.id).name; }).join(', ') + ' (' + euro(t.goods) + ')', pts);
+  c.lastBuy = new Date().toISOString();
+  history(c, label + ' : ' + names + ' (' + euro(t.goods) + ')', pts);
+  var gifts = [], g = extra && extra.gift && gift(extra.gift), b = extra && extra.bgift && gift(extra.bgift);
+  if (g && g.qty > 0 && c.points >= g.tier) gifts.push(giveGift(c, g, false));
+  if (b && b.qty > 0) gifts.push(giveGift(c, b, true));
+  rows.forEach(function (r) { if (gifts.length) r.gifts = gifts; db.sales.push(r); });
   save();
   return pts;
-}
-
-/* vente sur place */
-function startBasket(id) { basket = []; bCode = ''; bReward = false; bq = ''; showBasket(id); }
-function basketLines() { return basket.map(function (b) { return {id: b.id, qty: b.qty, price: item(b.id).price}; }); }
-function showBasket(id) {
-  var c = client(id), lines = basketLines(), code = findCode(bCode);
-  if (!(c.card && c.points >= REWARD)) bReward = false;
-  sheet('<h3>Achats de ' + esc(fullName(c)) + '</h3><input placeholder="Chercher : référence ou nom" value="' + esc(bq) + '" oninput="bq=this.value;showFound(' + id + ')"><div id="found">' + foundRows(id) + '</div>' +
-    basket.map(function (b, n) { var i = item(b.id); return '<div class="card"><b>' + b.qty + ' × ' + esc(i.name) + '</b><div class="mut">' + esc(i.ref) + ' · ' + euro(i.price) + '</div><div class="acts"><button class="sec" onclick="basket.splice(' + n + ',1);showBasket(' + id + ')">Retirer</button></div></div>'; }).join('') +
-    (codes().length ? '<label>Code de réduction</label><select onchange="bCode=this.value;showBasket(' + id + ')"><option value="">Aucun</option>' + codes().map(function (x) { return '<option' + (x.c === bCode ? ' selected' : '') + '>' + esc(x.c) + '</option>'; }).join('') + '</select>' : '') +
-    (c.card && c.points >= REWARD ? '<label><input type="checkbox" style="width:auto"' + (bReward ? ' checked' : '') + ' onchange="bReward=this.checked;showBasket(' + id + ')"> Utiliser 1000 points (-15 %)</label>' : '') +
-    (basket.length ? totalsHtml(totals(lines, code, bReward, 0)) + '<button class="big" onclick="sellBasket(' + id + ')">Valider la vente</button>' : '') +
-    '<button class="sec big" onclick="openClient(' + id + ')">Retour</button>');
-}
-function showFound(id) { $('found').innerHTML = foundRows(id); }
-function foundRows(id) {
-  if (!bq.trim()) return '';
-  return db.items.filter(function (i) { return i.qty > 0 && norm(i.ref + ' ' + i.name).indexOf(norm(bq.trim())) >= 0; }).slice(0, 5).map(function (i) {
-    return '<button class="sec big" style="margin-top:6px;text-align:left" onclick="addBasket(' + id + ',' + i.id + ')">＋ ' + esc(i.ref) + ' ' + esc(i.name) + ' · ' + euro(i.price) + '</button>';
-  }).join('');
-}
-function addBasket(cid, itemId) {
-  var b = basket.filter(function (x) { return x.id === itemId; })[0];
-  if (!b) basket.push({id: itemId, qty: 1});
-  else if (b.qty < item(itemId).qty) b.qty++;
-  else toast('Stock insuffisant.');
-  bq = ''; showBasket(cid);
-}
-function sellBasket(id) {
-  if (!basket.length) return;
-  var pts = commit(client(id), basketLines(), findCode(bCode), bReward, 'Achat sur place');
-  basket = []; render(); openClient(id); toast('Vente enregistrée ✅ +' + pts + ' points');
 }
 
 /* commande reçue par SMS */
@@ -385,12 +331,10 @@ function readOrder() {
     else lines.push({id: i.id, qty: l.qty, price: i.price, name: i.name});
   });
   var f = o.f, c = sameClient(f), code = findCode(f.code || ''), warn = [];
-  var fid = String(f['code fidelite'] || '').toUpperCase(), reward = !!fid;
   if (f.code && !code) warn.push('Code inconnu ou désactivé : ' + f.code);
-  if (reward && !(c && c.reward === fid)) { warn.push('Code fidélité refusé (déjà utilisé ou pas le sien) : pas de -15 %.'); reward = false; }
-  var t = totals(lines, code, reward, SHIP);
+  var t = totals(lines, code, SHIP);
   if (!problems.length && f.total && f.total.indexOf(euro(t.total)) < 0) warn.push('Le SMS indique ' + f.total + '. Vérifie le montant.');
-  pending = {o: o, lines: lines, code: code, reward: reward, client: c, text: text, total: t.total};
+  pending = {o: o, lines: lines, code: code, client: c, text: text, total: t.total};
   sheet('<h3>Commande ' + esc(o.num) + '</h3><div><b>' + esc((f.prenom || '') + ' ' + (f.nom || '')) + '</b> ' + (c ? '(client connu, ' + c.points + ' points)' : '(nouveau client)') + '</div>' +
     '<div class="mut">' + esc((f.adresse || '') + ' · ' + (f.cp || '') + ' ' + (f.ville || '')) + '<br>Relais : ' + esc(f.relais || '') + '</div>' +
     lines.map(function (l) { return '<div class="card">' + l.qty + ' × ' + esc(l.name) + '</div>'; }).join('') +
@@ -406,8 +350,8 @@ function acceptOrder() {
   if (f.carte === 'oui') c.card = true;
   openCard(c);
   db.orders.push(pending.o.num); forgetWaiting(pending.o.num);
-  commit(c, pending.lines, pending.code, pending.reward, 'Commande ' + pending.o.num);
-  pending = null; birthdays(); render(); openClient(c.id); toast('Commande enregistrée ✅');
+  commit(c, pending.lines, pending.code, 'Commande ' + pending.o.num, {pay: 'Virement'});
+  pending = null; render(); openClient(c.id); toast('Commande enregistrée ✅');
 }
 
 /* ---------- codes de réduction (réglages) ---------- */
