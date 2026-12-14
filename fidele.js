@@ -1,6 +1,6 @@
 'use strict';
 /* points, cadeaux, carte de fidélité et caisse */
-var RATIO = 10, TIERS = [300, 750, 1500], PER_TIER = 3, YEAR = 365 * 24 * 3600 * 1000;
+var RATIO = 10, TIERS = [300, 750, 1500], GRAMS = {300: '5 à 15 g', 750: '20 à 50 g', 1500: '60 à 150 g'}, PER_TIER = 3, YEAR = 365 * 24 * 3600 * 1000;
 
 function pointsFor(amount) { return Math.floor(cents(amount) * RATIO + 1e-6); }
 function monthKey(d) { d = d || new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
@@ -227,12 +227,13 @@ function giftsHtml() {
     (!list.length && previous.length ? '<button class="sec big" onclick="copyGifts()">Reprendre les derniers cadeaux</button>' : '') +
     TIERS.map(function (t) {
       var here = list.filter(function (g) { return g.tier === t; });
-      return '<h3 style="margin-top:14px">' + t + ' points <span class="mut">(' + t / RATIO + ' €) · ' + here.length + ' / ' + PER_TIER + '</span></h3>' + here.map(function (g) {
+      return '<h3 style="margin-top:14px">' + t + ' points <span class="mut">(' + t / RATIO + ' €) · ' + here.length + ' / ' + PER_TIER + '</span></h3><div class="mut">⚖️ Conseillé : ' + GRAMS[t] + '</div>' + here.map(function (g) {
         return '<div class="card"><div class="item">' + img(localPhoto(g)) + '<div class="info"><b>' + esc(g.name) + '</b><div class="mut">en stock : ' + g.qty + '</div>' + (num(g.grams) ? '<div class="mut">filament : ' + euro(giftCost(g)) + (g.hours ? ' · ' + esc(g.hours) + ' h' : '') + '</div>' : '') + '</div></div>' +
           '<div class="acts"><button class="sec" onclick="editGift(' + g.id + ')">Modifier</button>' + (g.maker ? '<button class="sec" onclick="Native.open(gift(' + g.id + ').maker)">Ouvrir le fichier</button>' : '') + '</div></div>';
       }).join('') + (here.length < PER_TIER ? '<button class="sec big" style="margin-top:6px" onclick="editGift(0,' + t + ')">＋ Ajouter un cadeau</button>' : '');
     }).join('');
 }
+function gramsHint(t) { return '⚖️ Conseillé pour ce palier : ' + GRAMS[t]; }
 function copyGifts() {
   var months = db.gifts.filter(function (g) { return g.month < giftMonth; }).map(function (g) { return g.month; }).sort(), last = months[months.length - 1];
   monthGifts(last).forEach(function (g, n) { db.gifts.push(Object.assign({}, g, {id: Date.now() + n, month: giftMonth})); });
@@ -247,7 +248,7 @@ function giftForm() {
   sheet('<h3>' + (g.id ? 'Modifier le cadeau' : 'Nouveau cadeau') + '</h3><div class="card" style="text-align:center"><div id="photo"></div><div class="acts"><button class="sec" onclick="giftPhoto(true)">📷 Prendre une photo</button><button class="sec" onclick="giftPhoto(false)">Galerie</button></div></div>' +
     field('g_name', 'Nom du cadeau', g.name) + field('g_maker', 'Lien du fichier (MakerWorld)', g.maker, 'inputmode="url"') +
     '<div class="row"><div>' + field('g_grams', 'Grammes', g.grams, 'inputmode="decimal"') + '</div><div>' + field('g_hours', 'Heures', g.hours, 'inputmode="decimal"') + '</div></div>' +
-    '<label>Palier</label><select id="g_tier">' + TIERS.map(function (t) { return '<option value="' + t + '"' + (t === g.tier ? ' selected' : '') + '>' + t + ' points</option>'; }).join('') + '</select>' +
+    '<label>Palier</label><select id="g_tier" onchange="$(\'g_hint\').textContent=gramsHint(+this.value)">' + TIERS.map(function (t) { return '<option value="' + t + '"' + (t === g.tier ? ' selected' : '') + '>' + t + ' points</option>'; }).join('') + '</select><div class="mut" id="g_hint">' + gramsHint(g.tier) + '</div>' +
     '<div class="row"><div>' + field('g_qty', 'Combien tu en as', g.qty, 'inputmode="numeric"') + '</div><div><label>Mois</label><select id="g_month">' + [monthKey(), nextMonth()].map(function (m) { return '<option value="' + m + '"' + (m === g.month ? ' selected' : '') + '>' + monthName(m) + '</option>'; }).join('') + '</select></div></div>' +
     '<button class="big" onclick="saveGift()">Enregistrer</button><div class="row"><button class="sec big" onclick="closeSheet()">Fermer</button>' + (g.id ? '<button class="danger big" onclick="removeGift(' + g.id + ')">Supprimer</button>' : '') + '</div>');
   showGiftPhoto();
