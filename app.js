@@ -31,10 +31,10 @@ function loadDb() {
   if (ADMIN && !d.settings.key) d.settings.key = Array.prototype.map.call(crypto.getRandomValues(new Uint8Array(16)), function (n) { return ('0' + n.toString(16)).slice(-2); }).join('');
   return d;
 }
-function persist() { autoPublish(); if (!Native.save(JSON.stringify(db))) toast('⚠️ Enregistrement impossible (téléphone plein ?)'); }
+function persist() { autoPublish(); syncSoon(); if (!Native.save(JSON.stringify(db))) toast('⚠️ Enregistrement impossible (téléphone plein ?)'); }
 function save() { persist(); }
 var autoTimer;
-function autoPublish() { if (!ADMIN) return; clearTimeout(autoTimer); autoTimer = setTimeout(function () { publish(true); }, 4000); }
+function autoPublish() { if (!ADMIN || window.PC) return; clearTimeout(autoTimer); autoTimer = setTimeout(function () { publish(true); }, 4000); }
 /* ce qui est visible en ligne : sert à savoir s'il y a du nouveau */
 function signature() {
   var s = db.settings;
@@ -68,7 +68,7 @@ function render() {
   var top = '';
   if (tab === 'stock') top = '<button class="big" style="margin:0 0 10px" onclick="edit(0,false)">＋ Ajouter un article</button>';
   if (tab === 'print') top = '<button class="big" style="margin:0 0 10px" onclick="edit(0,true)">＋ Ajouter une impression 3D</button>';
-  if (tab === 'cat' && ADMIN) top = '<button class="big" style="margin:0 0 10px" onclick="publish()">📤 Publier maintenant</button>';
+  if (tab === 'cat' && ADMIN && !window.PC) top = '<button class="big" style="margin:0 0 10px" onclick="publish()">📤 Publier maintenant</button>';
   m.innerHTML = top + '<div class="row"><input id="q" placeholder="Référence ou nom…" value="' + esc(query) + '" oninput="query=this.value;showList()">' +
     '<select onchange="catFilter=this.value;showList()"><option value="">Toutes les catégories</option>' +
     cats.map(function (c) { return '<option' + (c === catFilter ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select></div><div id="list"></div>';
@@ -87,7 +87,7 @@ function showList() {
     if (tab === 'print') more = '<div class="mut">' + esc(i.grams) + ' g · ' + esc(i.hours) + ' h</div>';
     return '<div class="card"><div class="item">' + img(localPhoto(i)) + '<div class="info"><b>' + esc(i.name) + '</b><div class="mut">' + esc(i.ref) + ' · ' + esc(i.cat) + '</div>' + more +
       '<div><span class="price">' + euro(i.price) + '</span> <span class="mut">· stock : ' + i.qty + '</span></div></div></div>' +
-      '<div class="acts"><button class="sec" onclick="edit(' + i.id + ')">Modifier</button><button class="sec" onclick="label(' + i.id + ')">🏷️ Étiquette</button>' +
+      '<div class="acts"><button class="sec" onclick="edit(' + i.id + ')">Modifier</button>' + (window.PC ? '' : '<button class="sec" onclick="label(' + i.id + ')">🏷️ Étiquette</button>') +
       '<button onclick="sell(' + i.id + ')">Vendu</button></div>' +
       (tab === 'print' && i.maker ? '<div class="acts"><button class="sec" onclick="openLink(' + i.id + ')">Ouvrir le fichier MakerWorld</button></div>' : '') + '</div>';
   }).join('') : '<div class="empty">Aucun article pour le moment.</div>';
@@ -338,23 +338,34 @@ window.addEventListener('online', autoPublish);
 /* ---------- réglages ---------- */
 function settingsHtml() {
   var s = db.settings;
+  if (window.PC) return pcSettingsHtml();
   return '<div class="card"><h3>Paiement (RIB)</h3>' + field('s_holder', 'Titulaire du compte', s.holder) + field('s_iban', 'IBAN', s.iban, 'autocapitalize="characters"') + field('s_bic', 'BIC', s.bic, 'autocapitalize="characters"') + field('s_phone', 'Ton numéro pour les SMS de commande', s.phone, 'inputmode="tel"') + '</div>' +
     '<div class="card"><h3>Prix impression 3D</h3><div class="row"><div>' + field('s_kg', 'Filament (€/kg)', s.kg, 'inputmode="decimal"') + '</div><div>' + field('s_hour', 'Une heure (€)', s.hour, 'inputmode="decimal"') + '</div></div></div>' +
     '<div class="card"><h3>Références</h3>' + field('s_prefix', 'Début des références', s.prefix) + '<div class="mut">Prochaine : ' + esc(newRef()) + '</div></div>' +
     '<div class="card"><h3>Catalogue en ligne</h3>' + field('s_token', 'Code GitHub', s.token, 'type="password" autocomplete="off"') + '</div>' +
     '<div class="card"><h3>Commandes automatiques</h3>' + field('s_relay', 'Lien Google', s.relay, 'autocomplete="off"') + '<div class="mut">' + (relayUrl() ? 'Branché ✅' : 'Pas encore branché') + '</div></div>' +
-    '<button class="big" onclick="saveSettings()">Enregistrer</button>' + codesHtml() +
-    '<div class="card"><h3>Catégories</h3>' + db.cats.map(function (c, n) { return '<div class="row" style="margin-top:6px;align-items:center"><span>' + esc(c) + '</span><button class="sec" style="flex:none" onclick="renameCat(' + n + ')">Renommer</button><button class="danger" style="flex:none" onclick="removeCat(' + n + ')">✕</button></div>'; }).join('') +
-    '<div class="row" style="margin-top:10px"><input id="newcat" placeholder="Nouvelle catégorie"><button style="flex:none" onclick="addCat()">Ajouter</button></div></div>' +
-    '<div class="card"><h3>Sauvegarde</h3><div class="mut">À faire de temps en temps : tout est rangé dans ce téléphone.</div><div class="acts"><button class="sec" onclick="backup()">Sauvegarder</button><button class="sec" onclick="restore()">Restaurer</button></div></div>';
+    '<div class="card"><h3>💻 Version PC</h3>' + (relayUrl() ? '<button class="sec big" onclick="copyPcCode()">Copier le code pour le PC</button><div class="mut" id="syncstate">' + esc(syncState) + '</div>' : '<div class="mut">Colle d\'abord le lien Google, puis Enregistrer.</div>') + '</div>' +
+    '<button class="big" onclick="saveSettings()">Enregistrer</button>' + codesHtml() + catsHtml() +
+    '<div class="card"><h3>Sauvegarde</h3><div class="mut">À faire de temps en temps.</div><div class="acts"><button class="sec" onclick="backup()">Sauvegarder</button><button class="sec" onclick="restore()">Restaurer</button></div></div>';
+}
+function catsHtml() {
+  return '<div class="card"><h3>Catégories</h3>' + db.cats.map(function (c, n) { return '<div class="row" style="margin-top:6px;align-items:center"><span>' + esc(c) + '</span><button class="sec" style="flex:none" onclick="renameCat(' + n + ')">Renommer</button><button class="danger" style="flex:none" onclick="removeCat(' + n + ')">✕</button></div>'; }).join('') +
+    '<div class="row" style="margin-top:10px"><input id="newcat" placeholder="Nouvelle catégorie"><button style="flex:none" onclick="addCat()">Ajouter</button></div></div>';
+}
+function pcSettingsHtml() {
+  var s = db.settings;
+  return '<div class="card"><h3>📱 Connexion au téléphone</h3><div class="mut" id="syncstate">' + esc(relayUrl() ? syncState : 'Pas encore connecté') + '</div>' +
+    '<label>Code copié depuis le téléphone</label><input id="pccode" type="password" autocomplete="off"><button class="big" onclick="connectPc()">Connecter</button></div>' +
+    '<div class="card"><h3>Prix impression 3D</h3><div class="row"><div>' + field('s_kg', 'Filament (€/kg)', s.kg, 'inputmode="decimal"') + '</div><div>' + field('s_hour', 'Une heure (€)', s.hour, 'inputmode="decimal"') + '</div></div></div>' +
+    '<button class="big" onclick="saveSettings()">Enregistrer</button>' + codesHtml() + catsHtml();
 }
 function keepSettings() {
   var s = db.settings;
-  ['holder', 'iban', 'bic', 'phone', 'token', 'prefix', 'relay'].forEach(function (k) { s[k] = $('s_' + k).value.trim(); });
+  ['holder', 'iban', 'bic', 'phone', 'token', 'prefix', 'relay'].forEach(function (k) { if ($('s_' + k)) s[k] = $('s_' + k).value.trim(); });
   s.prefix = s.prefix.toUpperCase() || 'AF'; s.kg = num($('s_kg').value); s.hour = num($('s_hour').value);
   save();
 }
-function saveSettings() { keepSettings(); render(); toast('Réglages enregistrés'); fetchOrders(true); }
+function saveSettings() { keepSettings(); render(); toast('Réglages enregistrés'); if (!window.PC) fetchOrders(true); }
 function addCat() { var v = $('newcat').value.trim(); if (!v || db.cats.indexOf(v) >= 0) return; keepSettings(); db.cats.push(v); save(); render(); }
 function renameCat(n) {
   var old = db.cats[n], v = (prompt('Nouveau nom', old) || '').trim(); if (!v || v === old || db.cats.indexOf(v) >= 0) return;
@@ -374,7 +385,9 @@ function restore() {
 
 db = loadDb();
 if (!ADMIN) { try { remote = JSON.parse(localStorage.getItem('catalogue')); } catch (e) { remote = null; } cart = store('cart') || []; }
-else expire();
+else if (!window.PC) expire();
 render();
-if (ADMIN) startOrders();
-if (!ADMIN) refresh(); else { resumeDraft(); resumeGift(); autoPublish(); }
+if (ADMIN) startSync();
+if (ADMIN && !window.PC) startOrders();
+if (window.PC && !relayUrl()) go('set');
+if (!ADMIN) refresh(); else if (!window.PC) { resumeDraft(); resumeGift(); autoPublish(); }
